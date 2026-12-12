@@ -28,7 +28,10 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
   nol sesekali → gerbang menutup setelah lantai menyusul; test lama tetap hijau.
 - **File:** `audio/Dsp.kt`, test-nya.
 
-### A2. Buat skenario uji gerbang dari log nyata
+### A2. Buat skenario uji gerbang dari log nyata — ✅ selesai 13 Des
+> `VoiceGateWindTest` + fixture `src/test/resources/voicegate/{oppo,m11}_20261212.tsv` (baris `S`,
+> tiap 2 detik). Simulasi mereproduksi log: Oppo 97,9% vs tercatat 96,9%; M11 98,5% vs 96,1%.
+> Catatan: field jumlah frame di log adalah `cap`, bukan `frames`.
 - **Kerjakan:** ekstrak deret `floor/avg/peak` per detik dari log 12 Des (M11 & Oppo) jadi fixture
   test (atau generator sintetis: bising angin −35…−50 dB berfluktuasi + bicara sesekali −20 dB).
 - **Selesai bila:** ada test yang mereproduksi "gerbang terbuka ≥ 90%" dengan algoritma sekarang.
@@ -42,6 +45,8 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
   `FLAG_TALK_START`.
 - **Selesai bila:** test A2 menunjukkan gerbang terbuka ≤ ~30% pada bising angin, dan test "bicara di
   atas bising" tetap membuka dalam ≤ 1 frame. Tidak menambah delay (keputusan tetap per frame).
+- **Catatan patokan:** `VoiceGateWindTest` sekarang menuntut simulasi ≈ log (97%, toleransi 10 poin).
+  Kartu ini **wajib mengubah** assertion itu menjadi ≤ 30% — kalau tidak, test-nya akan merah.
 
 ### A4. Batas atas "terbuka terus"
 - **Kerjakan:** jika gerbang terbuka > N detik (mis. 20 s) tanpa jeda, naikkan margin ambang secara
@@ -72,7 +77,12 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 
 ## C. Antrean kirim macet (kasus M11)
 
-### C1. Ukur umur antrean kirim sendiri
+### C1. Ukur umur antrean kirim sendiri — ✅ selesai 13 Des
+> `net/SendQueueHealth.kt` (murni, 8 test): RTT-minimum 10 detik per peer, `selfQueue` menyala bila
+> ≥ 2 peer dan min semua peer > 1.000 ms. Baris `S` dapat `selfQueue=`/`rttMin10=`, baris `P` dapat
+> `rttMin10=`. Replay log M11 12 Des: menyala 19,3 dari 48 menit, pertama di menit 2:55.
+> **Keterbatasan untuk C3:** 9:46–23:01 M11 hanya punya 1 peer (Redmi di-forget) → aturan "≥ 2 peer"
+> mematikan status tepat di puncak macet 15.686 ms. Wajar konservatif, tapi peringatan UI akan diam.
 - **Kerjakan:** dari PING/PONG, hitung RTT ke tiap peer; tambahkan ke FlightLog nilai
   "RTT minimum 10 detik terakhir" per peer. RTT ≫ normal di SEMUA peer sekaligus = antrean di HP ini.
 - **Selesai bila:** baris `S` punya field baru (mis. `selfQueue=1`) yang menyala di log M11 12 Des
