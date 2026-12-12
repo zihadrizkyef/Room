@@ -35,6 +35,17 @@
         <receiver
             android:name=".update.UpdateReceiver"
             android:exported="false" />
+        <!-- Membagikan zip log ke WhatsApp/Drive/email: aplikasi lain hanya dapat URI sementara
+             untuk satu berkas di cache/share, bukan akses ke folder log. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <service
             android:name=".RoomService"
             android:exported="false"

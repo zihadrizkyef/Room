@@ -12,7 +12,6 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import kotlin.concurrent.thread
 
 /** Aturan versi, dipisah dari Android supaya bisa di-test. */
 object UpdateRule {
@@ -22,13 +21,16 @@ object UpdateRule {
     fun isNewer(tag: String?, current: Long): Boolean = (versionOf(tag) ?: return false) > current
 }
 
+/** Hasil memulai pemasangan; UI memakai ini untuk memilih pesan yang tepat. */
+enum class InstallResult { STARTED, NEED_PERMISSION, NOTHING }
+
 /**
- * Update otomatis dari GitHub Releases, tanpa layar apa pun:
- * - Saat aplikasi dibuka: cek rilis terbaru, kalau lebih baru unduh APK-nya ke cache (latar belakang).
- * - APK yang sudah siap dipasang saat aplikasi dibuka lagi (sebelum obrolan mulai) atau saat Stop —
- *   jadi update tidak pernah memutus obrolan yang sedang jalan.
- * Android 12+ memasang tanpa dialog konfirmasi untuk update berikutnya; Android 11 ke bawah tetap
- * meminta satu ketukan "Pasang".
+ * Pembaruan **manual** dari GitHub Releases. Tidak ada cek di latar belakang dan tidak ada pemasangan
+ * diam-diam: pengguna membuka Pengaturan, mengetuk "Cek pembaruan", lalu "Unduh" dan "Pasang".
+ * Alasannya: pemasangan memakan puluhan detik, dan memasangnya tanpa diminta (mis. saat Stop) membuat
+ * aplikasi tidak bisa langsung dipakai lagi di jalan.
+ *
+ * Semua fungsi di sini memblokir jaringan/berkas — panggil dari thread latar.
  */
 object Updater {
     private const val TAG = "RoomUpdate"
@@ -36,62 +38,122 @@ object Updater {
     private const val ASSET = "room.apk"
     private const val PREFS = "update"
 
+    /** Satu rilis yang lebih baru dari yang terpasang. */
+    data class Release(val tag: String, val version: Long, val sizeBytes: Long, val url: String)
+
     private fun staged(c: Context) = File(c.cacheDir, "update/room.apk")
 
-    private fun currentVersion(c: Context): Long =
+    fun currentVersion(c: Context): Long =
         c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
 
-    /** Cek + unduh di thread latar. Aman dipanggil tiap aplikasi dibuka; gagal = diam saja. */
-    fun checkInBackground(context: Context) {
-        val c = context.applicationContext
-        thread(name = "room-update") {
-            runCatching {
-                val json = JSONObject(get(API).use { it.readBytes().decodeToString() })
-                val tag = json.optString("tag_name")
-                if (!UpdateRule.isNewer(tag, currentVersion(c))) return@runCatching
-                val file = staged(c)
-                if (file.exists() && stagedVersion(c) == UpdateRule.versionOf(tag)) return@runCatching
-                val assets = json.getJSONArray("assets")
-                val url = (0 until assets.length()).map { assets.getJSONObject(it) }
-                    .first { it.getString("name") == ASSET }.getString("browser_download_url")
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, "room.apk.part")
-                get(url).use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                file.delete()
-                tmp.renameTo(file)
-                Log.i(TAG, "update $tag siap dipasang")
-            }.onFailure { Log.w(TAG, "cek update gagal: ${it.message}") }
-        }
-    }
+    fun currentVersionName(c: Context): String =
+        runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "?"
 
-    /** True kalau APK baru sudah diunduh dan layak dipasang. */
-    fun hasStaged(context: Context): Boolean {
-        val v = stagedVersion(context) ?: return false
-        if (v <= currentVersion(context)) { staged(context).delete(); return false }
-        return true
+    /**
+     * Rilis terbaru di GitHub kalau lebih baru dari yang terpasang; null berarti sudah terbaru.
+     * Melempar [IllegalStateException] bila jaringan/HTTP gagal — pemanggil yang memilih pesannya.
+     */
+    fun check(c: Context): Release? {
+        val conn = open(API)
+        try {
+            conn.checkOk()
+            val json = JSONObject(conn.inputStream.use { it.readBytes().decodeToString() })
+            val tag = json.optString("tag_name")
+            val version = UpdateRule.versionOf(tag) ?: return null
+            if (!UpdateRule.isNewer(tag, currentVersion(c))) return null
+            val assets = json.getJSONArray("assets")
+            val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
+                .firstOrNull { it.getString("name") == ASSET }
+                ?: error("Rilis $tag tidak punya $ASSET")
+            return Release(tag, version, asset.optLong("size"), asset.getString("browser_download_url"))
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /**
-     * Pasang APK yang sudah siap. Mengembalikan true kalau pemasangan dimulai (proses ini akan
-     * dimatikan Android kalau berhasil). Pertama kali, Android minta izin "pasang aplikasi" dulu.
+     * Unduh APK ke cache. [onProgress] menerima 0..100, atau null bila ukuran total tidak diketahui.
+     * APK diverifikasi (nama paket + versi) sebelum dianggap siap; kalau tidak cocok, dibuang.
      */
-    fun install(context: Context): Boolean {
-        val c = context.applicationContext
+    fun download(c: Context, release: Release, onProgress: (Int?) -> Unit) {
         val file = staged(c)
-        if (!hasStaged(c)) return false
-        if (isInstalling(c)) return true
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, "room.apk.part")
+        val conn = open(release.url)
+        try {
+            conn.checkOk()
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: release.sizeBytes
+            var read = 0L
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        onProgress(if (total > 0) (read * 100 / total).toInt().coerceIn(0, 100) else null)
+                    }
+                }
+            }
+            file.delete()
+            check(tmp.renameTo(file)) { "gagal menyimpan APK" }
+            if (stagedVersion(c) != release.version) {
+                file.delete()
+                error("APK yang diunduh bukan versi ${release.tag}")
+            }
+            onProgress(100)
+            Log.i(TAG, "update ${release.tag} siap dipasang")
+        } catch (t: Throwable) {
+            tmp.delete()
+            throw t
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Versi APK yang sudah diunduh dan siap dipasang, atau null. */
+    fun stagedVersion(c: Context): Long? {
+        val f = staged(c).takeIf { it.exists() } ?: return null
+        return c.packageManager.getPackageArchiveInfo(f.path, 0)
+            ?.takeIf { it.packageName == c.packageName }?.longVersionCode
+    }
+
+    /** True kalau APK baru sudah diunduh dan layak dipasang. */
+    fun hasStaged(c: Context): Boolean {
+        val v = stagedVersion(c) ?: return false
+        if (v <= currentVersion(c)) { staged(c).delete(); return false }
+        return true
+    }
+
+    fun discard(c: Context) {
+        staged(c).delete()
+    }
+
+    /**
+     * Pasang APK yang sudah diunduh. Pemanggilan pertama biasanya berakhir [InstallResult.NEED_PERMISSION]:
+     * Android membuka layar izin "pasang aplikasi tidak dikenal", lalu pengguna mengetuk Pasang lagi.
+     * Android 12+ memasang tanpa dialog; Android 11 ke bawah minta satu ketukan "Pasang".
+     */
+    fun install(c: Context): InstallResult {
+        if (!hasStaged(c)) return InstallResult.NOTHING
+        if (isInstalling(c)) return InstallResult.STARTED
         if (!c.packageManager.canRequestPackageInstalls()) {
-            val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (prefs.getBoolean("asked", false)) return false      // jangan menagih terus
-            prefs.edit().putBoolean("asked", true).apply()
-            c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return true
+            // Tidak ada penanda "sudah pernah ditanya": tombol ini selalu diketuk pengguna sendiri,
+            // jadi membuka layar izin lagi bukan menagih.
+            runCatching {
+                c.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${c.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return InstallResult.NEED_PERMISSION
         }
         return runCatching {
+            val file = staged(c)
             val installer = c.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (Build.VERSION.SDK_INT >= 31) {
+                params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
             val id = installer.createSession(params)
             installer.openSession(id).use { s ->
                 s.openWrite("room.apk", 0, file.length()).use { out ->
@@ -104,37 +166,38 @@ object Updater {
                     .putLong("installing", System.currentTimeMillis()).apply()
                 s.commit(pi.intentSender)
             }
-            true
-        }.getOrElse { Log.w(TAG, "install gagal: ${it.message}"); false }
+            InstallResult.STARTED
+        }.getOrElse {
+            Log.w(TAG, "install gagal: ${it.message}")
+            InstallResult.NOTHING
+        }
     }
-
-    fun discard(context: Context) { staged(context).delete() }
 
     /**
      * True selama pemasangan masih berjalan di latar belakang (bisa puluhan detik). Dipakai UI untuk
      * menampilkan "Memperbarui…" dan mencegah sesi pemasangan ganda kalau aplikasi dibuka lagi.
      * Kedaluwarsa 3 menit supaya tidak macet selamanya kalau hasilnya tidak pernah datang.
      */
-    fun isInstalling(context: Context): Boolean {
-        val since = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("installing", 0)
+    fun isInstalling(c: Context): Boolean {
+        val since = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong("installing", 0)
         return System.currentTimeMillis() - since < 3 * 60_000
     }
 
-    fun clearInstalling(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("installing").apply()
+    fun clearInstalling(c: Context) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove("installing").apply()
     }
 
-    private fun stagedVersion(c: Context): Long? {
-        val f = staged(c).takeIf { it.exists() } ?: return null
-        return c.packageManager.getPackageArchiveInfo(f.path, 0)
-            ?.takeIf { it.packageName == c.packageName }?.longVersionCode
-    }
-
-    private fun get(url: String) = (URL(url).openConnection() as HttpURLConnection).run {
-        connectTimeout = 10_000; readTimeout = 30_000
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = 30_000
         setRequestProperty("User-Agent", "room-app")
         setRequestProperty("Accept", "application/vnd.github+json")
-        check(responseCode == 200) { "HTTP $responseCode" }
-        inputStream
+    }
+
+    private fun HttpURLConnection.checkOk() {
+        val code = responseCode
+        check(code == 200) {
+            if (code == 403) "GitHub membatasi permintaan, coba lagi nanti" else "HTTP $code"
+        }
     }
 }

@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
@@ -15,13 +16,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zihad.room.Room
 import com.zihad.room.RoomService
-import com.zihad.room.update.Updater
 
 /** Buka aplikasi = langsung masuk room. Tidak ada layar isian. */
 class MainActivity : ComponentActivity() {
 
     private var micDenied by mutableStateOf(false)
     private var updating by mutableStateOf(false)
+    private var showSettings by mutableStateOf(false)
 
     private val askPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
@@ -35,6 +36,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by Room.state.collectAsStateWithLifecycle()
             if (updating) { UpdatingScreen(); return@setContent }
+            BackHandler(enabled = showSettings) { showSettings = false }
+            if (showSettings) {
+                SettingsScreen(onBack = { showSettings = false }, onInstalling = { updating = true })
+                return@setContent
+            }
             RoomScreen(
                 state = state,
                 micDenied = micDenied,
@@ -42,15 +48,13 @@ class MainActivity : ComponentActivity() {
                 onStart = ::ensurePermissionsAndStart,
                 onStop = {
                     RoomService.stop(this)
-                    Updater.install(this)   // obrolan sudah berhenti, aman memasang update
                     finishAndRemoveTask()
                 },
+                onOpenSettings = { showSettings = true },
             )
         }
-        // Update yang sudah diunduh sesi lalu dipasang sekarang, sebelum obrolan mulai.
-        if (Room.engine == null && Updater.hasStaged(this) && Updater.install(this)) { updating = true; return }
+        // Tidak ada cek/unduh/pasang otomatis: pembaruan hanya lewat tombol di Pengaturan.
         ensurePermissionsAndStart()
-        Updater.checkInBackground(this)
     }
 
     private fun ensurePermissionsAndStart() {

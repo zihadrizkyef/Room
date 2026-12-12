@@ -24,9 +24,12 @@ app/src/main/java/com/zihad/room/
   audio/JitterBuffer.kt antrean per peer, kedalaman dibatasi keras
   audio/Dsp.kt         high-pass 150 Hz, gerbang suara (VoiceGate), level meter, mixer soft-clip
   net/Packet.kt        format paket UDP (header 24 byte)
-  ui/MainActivity.kt   minta izin → langsung start service
-  ui/RoomScreen.kt     satu-satunya layar (Compose)
-design/Room Prototype.html  mockup acuan visual; token warna di RoomScreen.kt berasal dari sini
+  ui/MainActivity.kt   minta izin → langsung start service; pindah antara layar Room dan Pengaturan
+  ui/RoomScreen.kt     layar utama (Compose)
+  ui/SettingsScreen.kt layar Pengaturan: perbarui APK & kirim log (manual, tidak ada yang otomatis)
+  ui/Tokens.kt         token warna & tipografi dari mockup, dipakai kedua layar
+  log/LogShare.kt      bungkus `ride-*.log` jadi zip lalu serahkan ke lembar berbagi Android
+design/Room Prototype.html  mockup acuan visual; token warna di Tokens.kt berasal dari sini
 ```
 
 ## Arsitektur audio & jaringan
@@ -86,13 +89,18 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"   # Windows; JDK 
 - Ukur jaringan dari HP: `adb shell ping -c 30 -i 0.2 <ip>` — bandingkan Room jalan vs mati.
 - Jangan klaim kualitas suara membaik tanpa uji di jalan dengan intercom tersambung.
 
-## Rilis & update otomatis
+## Rilis & pembaruan manual
 
 - Push tag `v<N>` (N = versionCode, naik terus; mis. `v2`) → `.github/workflows/release.yml` membangun APK
   bertanda tangan dan membuat Release dengan asset `room.apk`.
-- Aplikasi (`update/Updater.kt`) cek Release terbaru tiap dibuka, unduh diam-diam, lalu memasang saat dibuka
-  lagi atau saat Stop — tidak pernah di tengah obrolan. Android 12+ tanpa dialog (setelah izin "pasang
-  aplikasi" diberikan sekali); Android 11 ke bawah minta satu ketukan.
+- **Tidak ada cek/unduh/pasang otomatis.** Semua lewat halaman Pengaturan (ikon penggeser di kepala layar
+  Room): "Cek pembaruan" → "Unduh v<N>" → "Pasang sekarang". APK yang sudah diunduh juga tidak dipasang
+  saat Stop — tombolnya hanya ada di Pengaturan. Android 12+ memasang tanpa dialog (setelah izin "pasang
+  aplikasi" diberikan sekali); Android 11 ke bawah minta satu ketukan. `update/Updater.kt` memblokir
+  jaringan/berkas, jadi panggil dari thread latar; UI-nya di `ui/SettingsScreen.kt`.
+- **Kirim log** ada di halaman yang sama: semua `ride-*.log` dibungkus satu zip (+ `info.txt`) di
+  `cache/share/` lalu diserahkan ke lembar berbagi Android lewat `FileProvider` `${applicationId}.files`
+  (`log/LogShare.kt`, `res/xml/file_paths.xml`). Tidak ada server di aplikasi ini; "unggah" = berbagi manual.
 - Kunci rilis ada di luar repo (`~/.room-signing`) dan di GitHub secrets `ROOM_KEYSTORE_B64` +
   `ROOM_KEYSTORE_PASSWORD`. Jangan hilang/diganti: kunci beda = HP harus uninstall dulu.
 - Aturan WiFi/Bluetooth sengaja tidak memblokir bila tidak bisa diverifikasi (izin Lokasi ditolak): demi 1 klik.

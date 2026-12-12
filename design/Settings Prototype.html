@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room — Pengaturan (prototype)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/*
+  Room — layar Pengaturan.
+  Surface: CONFIGURE. Pengguna sedang menata hal yang jarang disentuh, jadi dekorasi minimum:
+  status dulu, aksi sesudah. Dua urusan saja (perbarui APK, kirim log) — jangan dipecah jadi grid kartu.
+  Token sama dengan Room Prototype.html; jenis huruf Barlow/Barlow Condensed.
+*/
+:root {
+  --bg: oklch(0.16 0.008 70);
+  --surface: oklch(0.21 0.01 70);
+  --line: oklch(0.30 0.01 70);
+  --ink: oklch(0.97 0.01 90);
+  --muted: oklch(0.70 0.015 80);
+  --signal: oklch(0.86 0.17 88);
+  --signal-ink: oklch(0.20 0.03 80);
+  --live: oklch(0.80 0.17 150);
+  --warn: oklch(0.80 0.15 60);
+  --danger: oklch(0.64 0.21 27);
+  --r: 14px;
+  --font: "Barlow", system-ui, sans-serif;
+  --cond: "Barlow Condensed", "Barlow", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: oklch(0.11 0.005 70); color: var(--ink); font-family: var(--font); }
+body { min-height: 100vh; display: grid; place-items: start center; padding: 20px 16px 220px; }
+.stage { display: flex; gap: 44px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+.phone {
+  width: 390px; height: 844px; max-width: 100%;
+  background: var(--bg); border-radius: 44px; overflow: hidden;
+  border: 1px solid var(--line); display: flex; flex-direction: column;
+}
+.statusbar { height: 44px; padding: 0 28px; display: flex; justify-content: space-between; align-items: center;
+  font: 600 14px var(--font); color: var(--muted); }
+.caption { font: 600 13px/1.45 var(--font); color: var(--muted); max-width: 390px; margin-top: 14px; text-wrap: pretty; }
+.caption b { color: var(--ink); }
+[hidden] { display: none !important; }
+
+/* ------- Kepala layar (sama untuk ketiga arah) ------- */
+.screen { flex: 1; display: flex; flex-direction: column; padding: 8px 20px 24px; min-height: 0; }
+.hd { display: flex; align-items: center; gap: 12px; padding: 8px 4px 18px; }
+.back { width: 48px; height: 48px; flex: none; border-radius: 50%; border: 1px solid var(--line);
+  background: none; color: var(--ink); font: 700 26px/1 var(--font); cursor: pointer; }
+.back:focus-visible, .pill:focus-visible, .btn:focus-visible, .ghost:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.hd h1 { font: 700 32px/1 var(--cond); margin: 0; }
+.hd p { margin: 3px 0 0; font: 600 14px var(--font); color: var(--muted); }
+
+.eyebrow { font: 600 13px var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.value { font: 600 20px/1.2 var(--font); margin-top: 3px; }
+.note { font: 400 15px/20px var(--font); color: var(--muted); margin: 6px 0 0; text-wrap: pretty; }
+.note.warn { color: var(--warn); }
+.progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 14px; }
+.progress i { display: block; height: 100%; background: var(--signal); border-radius: 4px; }
+
+/* ------- A: kartu ------- */
+.cards { display: flex; flex-direction: column; gap: 14px; }
+.card { background: var(--surface); border-radius: var(--r); padding: 16px; }
+.btn { width: 100%; height: 52px; border: 0; border-radius: 10px; background: var(--signal);
+  color: var(--signal-ink); font: 700 17px var(--font); cursor: pointer; margin-top: 14px; }
+.btn[disabled] { background: var(--line); color: var(--muted); cursor: default; }
+.btn.ghost { background: none; border: 1px solid var(--line); color: var(--ink); }
+.link { display: inline-block; margin-top: 12px; font: 600 15px var(--font); color: var(--muted);
+  background: none; border: 0; padding: 4px 0; cursor: pointer; }
+
+/* ------- B: baris ber-hairline (rekomendasi) ------- */
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: start;
+  padding: 18px 4px; border-top: 1px solid var(--line); }
+.row:last-child { border-bottom: 1px solid var(--line); }
+.row .value { font: 700 26px/1.1 var(--cond); letter-spacing: .01em; }
+.row .note { max-width: none; }
+.row .progress { grid-column: 1 / -1; margin-top: 12px; }
+.pill { height: 44px; padding: 0 18px; border-radius: 999px; border: 0; background: var(--signal);
+  color: var(--signal-ink); font: 700 15px var(--font); cursor: pointer; white-space: nowrap;
+  margin-top: 22px; align-self: start; }
+.pill[disabled] { background: var(--line); color: var(--muted); cursor: default; }
+.foot { margin: 20px 4px 0; font: 600 13px/1.4 var(--font); color: var(--muted); text-wrap: pretty; }
+
+/* ------- C: status besar + aksi menumpuk di bawah ------- */
+.monument { font: 700 62px/0.95 var(--cond); letter-spacing: -.01em; margin: 2px 0 0; }
+.monument small { font: 600 16px var(--font); color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+.grow { flex: 1; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.stack .note { margin-bottom: 4px; }
+.tiny { margin: 2px 4px 0; font: 600 13px/1.4 var(--font); color: var(--muted); text-align: center; text-wrap: pretty; }
+
+/* ------- Tweaks ------- */
+.tweaks { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px;
+  flex-wrap: wrap; justify-content: center; background: oklch(0.22 0.01 70); border: 1px solid var(--line);
+  padding: 6px; border-radius: 12px; max-width: calc(100vw - 32px); }
+.tweaks a { color: var(--muted); text-decoration: none; font: 600 13px var(--font); padding: 8px 12px; border-radius: 8px; }
+.tweaks a.cur { background: var(--ink); color: var(--bg); }
+.tweaks span { width: 1px; background: var(--line); margin: 4px 2px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div>
+    <div class="phone">
+      <div class="statusbar"><span>09:41</span><span>MiFi · 82%</span></div>
+
+      <!-- A. Kartu -->
+      <section class="screen" data-variant="a">
+        <div class="hd"><button class="back" aria-label="Kembali">‹</button><div><h1>Pengaturan</h1><p>Obrolan tetap jalan</p></div></div>
+        <div class="cards">
+          <div class="card">
+            <div class="eyebrow">Pembaruan</div>
+            <div class="value">Room 2.7</div>
+            <p class="note" data-role="updNote"></p>
+            <div class="progress" data-role="bar" hidden><i></i></div>
+            <button class="btn" data-role="updBtn"></button>
+            <button class="link" data-role="discard" hidden>Buang unduhan</button>
+          </div>
+          <div class="card">
+            <div class="eyebrow">Log perjalanan</div>
+            <div class="value" data-role="logVal"></div>
+            <p class="note" data-role="logNote"></p>
+            <button class="btn ghost" data-role="logBtn"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- B. Baris ber-hairline -->
+      <section class="screen" data-variant="b" hidden>
+        <div class="hd"><button class="back" aria-label="Kembali">‹</button><div><h1>Pengaturan</h1><p>Obrolan tetap jalan</p></div></div>
+        <div class="rows">
+          <div class="row">
+            <div>
+              <div class="eyebrow">Pembaruan</div>
+              <div class="value">Room 2.7</div>
+              <p class="note" data-role="updNote"></p>
+              <button class="link" data-role="discard" hidden>Buang unduhan</button>
+            </div>
+            <button class="pill" data-role="updBtn"></button>
+            <div class="progress" data-role="bar" hidden><i></i></div>
+          </div>
+          <div class="row">
+            <div>
+              <div class="eyebrow">Log perjalanan</div>
+              <div class="value" data-role="logVal"></div>
+              <p class="note" data-role="logNote"></p>
+            </div>
+            <button class="pill" data-role="logBtn"></button>
+          </div>
+        </div>
+        <p class="foot">Tidak ada yang dipasang atau dikirim tanpa diketuk di layar ini.</p>
+      </section>
+
+      <!-- C. Status besar, aksi di bawah -->
+      <section class="screen" data-variant="c" hidden>
+        <div class="hd"><button class="back" aria-label="Kembali">‹</button><div><h1>Pengaturan</h1><p>Obrolan tetap jalan</p></div></div>
+        <div class="eyebrow">Pembaruan</div>
+        <p class="monument">v2.7</p>
+        <p class="note" data-role="updNote"></p>
+        <div class="progress" data-role="bar" hidden><i></i></div>
+        <div class="grow"></div>
+        <div class="stack">
+          <p class="note" data-role="logVal" style="margin:0 4px 2px;color:var(--ink);font-weight:600"></p>
+          <p class="note" data-role="logNote" style="margin:0 4px 2px"></p>
+          <button class="btn" data-role="updBtn" style="margin:0"></button>
+          <button class="btn ghost" data-role="logBtn" style="margin:0"></button>
+          <button class="link" data-role="discard" hidden style="text-align:center;align-self:center"></button>
+          <p class="tiny">Tidak ada yang dipasang atau dikirim tanpa diketuk.</p>
+        </div>
+      </section>
+    </div>
+    <p class="caption" id="cap"></p>
+  </div>
+</div>
+
+<nav class="tweaks" aria-label="Tweaks" id="tweaks"></nav>
+
+<script>
+const CAPS = {
+  a: '<b>A · Kartu.</b> Konservatif: dua kartu, bahasa visual yang sama dengan kartu peringatan di layar utama. Paling jelas "ada dua urusan", tapi paling banyak kotak — dan tombol di dalam kartu terasa seperti aplikasi pengaturan biasa.',
+  b: '<b>B · Baris ber-hairline — rekomendasi.</b> Ritme garis tipis seperti daftar HP di layar utama: status lebih besar di kiri, aksi jadi pil di kanan. Tanpa kotak di dalam kotak, keduanya terbaca sekali pandang, dan status unduhan memakai baris yang sama (tidak menambah tinggi).',
+  c: '<b>C · Status besar + aksi di bawah.</b> Versi jadi judul (angka besar = hal yang diurus), semua aksi menumpuk di bawah seperti tombol mic raksasa. Paling tenang, tapi dua tombol besar bersaing perhatian dan status log jadi kecil.'
+};
+
+const UPD = {
+  idle:        { note: 'Room tidak memeriksa pembaruan sendiri.', btn: 'Cek pembaruan' },
+  checking:    { note: 'Menghubungi GitHub…', btn: 'Memeriksa…', disabled: true },
+  latest:      { note: 'Sudah versi terbaru.', btn: 'Cek lagi' },
+  available:   { note: 'Versi v8 tersedia · 3,4 MB', btn: 'Unduh v8' },
+  downloading: { note: 'Mengunduh… 42%', progress: 42 },
+  ready:       { note: 'Versi 8 sudah diunduh. Aplikasi akan tertutup sebentar saat dipasang.', btn: 'Pasang sekarang', discard: true },
+  failed:      { note: 'Gagal memeriksa pembaruan. Periksa internet.', btn: 'Coba lagi', tone: 'warn' },
+  installing:  { note: 'Memasang… aplikasi akan tertutup sendiri.' }
+};
+const LOG_HAS = { val: '5 file · 1,2 MB', note: 'Angka teknis: delay, paket hilang, gerbang suara. Tanpa rekaman suara, dikirim sebagai satu file zip.', btn: 'Kirim log' };
+const LOG_NONE = { val: 'Belum ada log', note: 'Log dibuat otomatis selama Room dipakai.', btn: 'Kirim log', disabled: true };
+
+function render() {
+  const parts = (location.hash || '#b').slice(1).split('-');
+  const variant = ['a', 'b', 'c'].includes(parts[0]) ? parts[0] : 'b';
+  const st = UPD[parts[1]] ? parts[1] : 'idle';
+  const hasLog = parts[2] !== 'nolog';
+  const u = UPD[st], l = hasLog ? LOG_HAS : LOG_NONE;
+
+  document.querySelectorAll('.screen').forEach(scr => {
+    scr.hidden = scr.dataset.variant !== variant;
+    const q = r => scr.querySelector(`[data-role="${r}"]`);
+    const note = q('updNote'); note.textContent = u.note; note.className = 'note' + (u.tone ? ' ' + u.tone : '');
+    const btn = q('updBtn');
+    if (u.btn) { btn.hidden = false; btn.textContent = u.btn; btn.disabled = !!u.disabled; }
+    else { btn.hidden = true; }
+    const bar = q('bar'); bar.hidden = !u.progress; if (u.progress) bar.firstElementChild.style.width = u.progress + '%';
+    const disc = q('discard'); disc.hidden = !u.discard;
+    if (u.discard) disc.textContent = 'Buang unduhan';
+    q('logVal').textContent = l.val;
+    q('logNote').textContent = l.note;
+    const lb = q('logBtn');
+    lb.textContent = l.btn; lb.disabled = !!l.disabled;
+  });
+  document.getElementById('cap').innerHTML = CAPS[variant];
+
+  const links = [
+    ['#a', 'A · Kartu'], ['#b', 'B · Baris'], ['#c', 'C · Status besar'],
+    ['|'],
+    ['#' + variant + '-available', 'Ada versi baru'],
+    ['#' + variant + '-downloading', 'Mengunduh'],
+    ['#' + variant + '-ready', 'Siap pasang'],
+    ['#' + variant + '-failed', 'Gagal'],
+    ['#' + variant + '-idle-nolog', 'Tanpa log']
+  ];
+  document.getElementById('tweaks').innerHTML = links.map(([h, label]) =>
+    h === '|' ? '<span></span>'
+      : `<a href="${h}" class="${location.hash === h ? 'cur' : ''}">${label}</a>`).join('');
+}
+
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

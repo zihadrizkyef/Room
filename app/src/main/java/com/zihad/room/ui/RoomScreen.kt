@@ -2,10 +2,10 @@ package com.zihad.room.ui
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,13 +33,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,24 +52,6 @@ import com.zihad.room.Requirements
 import com.zihad.room.RoomState
 import com.zihad.room.net.WifiStatus
 
-// Token dari design/Room Prototype.html
-private object C {
-    val bg = Color(0xFF12100E)
-    val surface = Color(0xFF1C1A17)
-    val line = Color(0xFF34312D)
-    val ink = Color(0xFFF6F4EE)
-    val muted = Color(0xFFABA69C)
-    val signal = Color(0xFFF5CB2E)
-    val signalInk = Color(0xFF241E12)
-    val live = Color(0xFF5BD982)
-    val warn = Color(0xFFF7A25A)
-    val warnSurface = Color(0xFF3F3021)
-    val danger = Color(0xFFE5453A)
-}
-
-private val Condensed = FontFamily(Typeface.create("sans-serif-condensed", Typeface.BOLD))
-private val Eyebrow = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = C.muted)
-
 @Composable
 fun RoomScreen(
     state: RoomState,
@@ -77,6 +59,7 @@ fun RoomScreen(
     onToggleMute: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(
         Modifier
@@ -85,7 +68,7 @@ fun RoomScreen(
             .safeDrawingPadding()
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        Header(state, onStop)
+        Header(state, onStop, onOpenSettings)
         Spacer(Modifier.height(16.dp))
 
         if (!state.running) {
@@ -156,7 +139,7 @@ private fun versionCode(): Long {
 }
 
 @Composable
-private fun Header(state: RoomState, onStop: () -> Unit) {
+private fun Header(state: RoomState, onStop: () -> Unit, onOpenSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {
@@ -169,7 +152,9 @@ private fun Header(state: RoomState, onStop: () -> Unit) {
                     color = C.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        SettingsButton(onOpenSettings)
         if (state.running) {
+            Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
                     .height(48.dp)
@@ -179,6 +164,31 @@ private fun Header(state: RoomState, onStop: () -> Unit) {
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Stop", color = C.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
+/** Ikon garis-tiga-dengan-tombol (penggeser), digambar sendiri supaya tidak butuh pustaka ikon. */
+@Composable
+private fun SettingsButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .border(1.dp, C.line, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Pengaturan" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(20.dp)) {
+            val ys = listOf(size.height * 0.18f, size.height * 0.5f, size.height * 0.82f)
+            val knobs = listOf(size.width * 0.68f, size.width * 0.36f, size.width * 0.58f)
+            val knob = 3.4.dp.toPx()
+            ys.forEachIndexed { i, y ->
+                drawLine(C.muted, Offset(0f, y), Offset(size.width, y), 1.6.dp.toPx(), StrokeCap.Round)
+                drawCircle(C.ink, knob, Offset(knobs[i], y))
+                drawCircle(C.bg, knob * 0.45f, Offset(knobs[i], y))
+            }
         }
     }
 }
@@ -362,7 +372,7 @@ private fun RoomScreenPreview() {
             micRoute = MicRoute.BLUETOOTH, micLabel = "Intercom Bluetooth",
             peers = listOf(PeerUi(1, "Samsung A15", 0.3f, 42, false), PeerUi(2, "Oppo A58", 0.6f, 48, false)),
         ),
-        micDenied = false, onToggleMute = {}, onStart = {}, onStop = {},
+        micDenied = false, onToggleMute = {}, onStart = {}, onStop = {}, onOpenSettings = {},
     )
 }
 
