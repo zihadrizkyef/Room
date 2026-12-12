@@ -98,6 +98,15 @@ fun RoomScreen(
             Spacer(Modifier.height(12.dp))
         }
         RouteCard(state.micRoute, state.micLabel)
+        // Hierarki peringatan: WiFi salah (tidak ada paket sama sekali) > intercom (suara tidak masuk
+        // intercom) > antrean kirim. Yang lebih menghalangi suara harus duluan; menumpuk dua kartu
+        // oranye sekaligus membuat layar penuh teks dan pesan pentingnya tenggelam. Jadi kartu antrean
+        // hanya tampil kalau WiFi dan intercom sudah benar — dan memang cuma di kondisi itu Bluetooth
+        // SCO ikut berebut 2,4 GHz dengan WiFi.
+        if (state.selfQueue && state.wifi == WifiStatus.OK && state.micRoute == MicRoute.BLUETOOTH) {
+            Spacer(Modifier.height(12.dp))
+            SelfQueueCard()
+        }
         Spacer(Modifier.height(20.dp))
 
         LazyColumn(Modifier.weight(1f)) {
@@ -220,6 +229,31 @@ private fun RouteCard(route: MicRoute, label: String) {
                 ActionButton("Buka pengaturan Bluetooth") { openBluetooth(context) }
             }
         }
+    }
+}
+
+/**
+ * Antrean kirim HP ini sendiri macet (kasus M11 12 Des): Bluetooth SCO berebut 2,4 GHz dengan WiFi,
+ * sehingga paket menumpuk di antrean kirim HP ini dan HP lain tidak menerima apa pun walau aplikasi
+ * tidak melaporkan error. Tanpa tombol: tidak ada satu pengaturan Android yang bisa memperbaikinya —
+ * obatnya mengganti MiFi ke 5 GHz. Kartu ini hanya memberi tahu, tidak mengubah apa pun, dan tidak
+ * boleh berkedip (lihat net/SelfQueueNotice).
+ */
+@Composable
+private fun SelfQueueCard() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(C.warnSurface)
+            .padding(16.dp)
+    ) {
+        Text("ANTREAN KIRIM", style = Eyebrow)
+        Text("Suara HP ini tertahan di WiFi — Bluetooth mengganggu WiFi. Pakai MiFi 5 GHz.",
+            color = C.ink, fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp))
+        Text("Paket menumpuk di HP ini, jadi HP lain mungkin tidak mendengar kamu.",
+            color = C.muted, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
