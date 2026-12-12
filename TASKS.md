@@ -37,7 +37,23 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 - **Selesai bila:** ada test yang mereproduksi "gerbang terbuka ≥ 90%" dengan algoritma sekarang.
   Test ini jadi patokan untuk A3.
 
-### A3. Lantai bising berbasis persentil, bukan minimum
+### A3. Lantai bising berbasis persentil, bukan minimum — ⏸ kode selesai, ditahan 13 Des
+> Cabang `task/a3-floor-percentile` (commit `0dd3894`), **sengaja belum masuk `main`**. Lantai = P20
+> dari jendela 200 frame (4 detik) lewat histogram 91 bin (O(1)/frame, tanpa alokasi); ambang buka =
+> lantai + 7 dB + lebar sebaran P20→P80 (maks 18 dB), sebaran diukur dari frame di bawah ambang saja.
+> Uji silang pada frame identik (pembanding = salinan algoritma lama, test-only):
+>
+> | HP | model sempit ±1,5 dB | model lebar (A2, mereproduksi log) |
+> |---|---|---|
+> | Oppo | 73,7% → **27,2%** | 98,0% → **61,3%** |
+> | M11 | 69,0% → **20,4%** | 98,4% → **54,8%** |
+>
+> **Kenapa ditahan:** (1) model per-frame tidak terukur — di model lebar yang satu-satunya cocok dengan
+> log, gerbang masih terbuka 55–61%, jadi klaim "tutup sebagian besar waktu" belum terbukti; (2) ada
+> batas nyata: bicara **pelan** (lantai +12 dB) lalu bicara pelan lagi → kalimat kedua tertahan sampai
+> jendela sebaran bersih (≤4 detik) = risiko "suara putus" yang AGENTS.md larang diklaim aman tanpa uji
+> jalan. Perlu **F7** (log keputusan gerbang per frame) satu perjalanan untuk mengganti tebakan model
+> dengan data, lalu A3 disetel dan masuk rilis berikutnya.
 - **Masalah:** pelacak-minimum membuat angin yang berfluktuasi (lantai −55…−75, rata-rata −35) selalu
   dianggap suara.
 - **Kerjakan:** ganti estimasi lantai dengan persentil rendah (mis. P20) dari jendela ±3–5 detik frame
