@@ -95,7 +95,10 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 - **Selesai bila:** unit test logika + uji di M11 dengan intercom tersambung: RTT M11 tidak lagi
   mencapai hitungan detik. Jangan klaim membaik tanpa uji jalan.
 
-### C3. Tampilkan peringatan di UI bila HP ini sendiri macet
+### C3. Tampilkan peringatan di UI bila HP ini sendiri macet — ✅ selesai 13 Des
+> `RoomState.selfQueue` diisi dari `SendQueueHealth`, ditahan `net/SelfQueueNotice` (3 detik berturut
+> supaya tidak berkedip; pulih = langsung hilang; 7 test). Kartu oranye "ANTREAN KIRIM" tanpa tombol,
+> hanya tampil bila WiFi & intercom sudah benar (hierarki peringatan). Belum diuji di HP.
 - **Kerjakan:** kartu peringatan oranye "Suara HP ini tertahan di WiFi — Bluetooth mengganggu WiFi.
   Pakai MiFi 5 GHz." (teks final menyesuaikan gaya UI). Tidak ada layar/tombol baru.
 
