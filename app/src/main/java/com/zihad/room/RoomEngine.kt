@@ -27,6 +27,7 @@ import com.zihad.room.audio.JitterBuffer
 import com.zihad.room.audio.VoiceGate
 import com.zihad.room.net.Packet
 import com.zihad.room.net.PacketType
+import com.zihad.room.net.SendQueueHealth
 import com.zihad.room.net.WifiCheck
 import com.zihad.room.net.WifiGuard
 import com.zihad.room.net.WifiStatus
@@ -142,6 +143,10 @@ class RoomEngine(private val context: Context) {
     private val playWriteMax = AtomicInteger()
     private val sendErr = AtomicLong()
     private val pingSent = AtomicLong()
+    // Deteksi antrean kirim WiFi HP ini sendiri. Hanya mengukur + mencatat (tidak mengubah cara kirim):
+    // kalau RTT ke SEMUA peer meledak bersamaan, penyebabnya antrean di HP ini, bukan jaringan/peer.
+    private val sendHealth = SendQueueHealth()
+    @Volatile private var sendQueue = SendQueueHealth.Snapshot.EMPTY
     @Volatile private var gateFloor = 0.0
     @Volatile private var lastSentSeq = -1
     @Volatile private var micInfo = ""
@@ -375,8 +380,10 @@ class RoomEngine(private val context: Context) {
                 val now = System.nanoTime()
                 sendToPeers(Packet(PacketType.PING, ROOM, myId, tick, now).encode())
                 pingSent.addAndGet(peers.size.toLong())
-                val cutoff = SystemClock.elapsedRealtime() - FORGET_AFTER_MS
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val cutoff = nowElapsed - FORGET_AFTER_MS
                 peers.values.filter { it.lastSeen < cutoff }.forEach { peers.remove(it.id); flight?.event("peer_forgotten name=${it.name}") }
+                sampleSendQueue(nowElapsed)
                 logSnapshot()
             }
             publish()
@@ -387,6 +394,21 @@ class RoomEngine(private val context: Context) {
     }
 
     private fun hello() = Packet(PacketType.HELLO, ROOM, myId, name = myName).encode()
+
+    /**
+     * Sampel RTT sekali per detik untuk deteksi antrean kirim sendiri. Nilainya `p.rttMs` yang sudah
+     * dihitung di jalur PONG — tidak ada paket baru. Disampel tiap detik (bukan hanya saat PONG datang)
+     * karena justru saat antrean macet PONG jarang/tidak datang sama sekali: kalau sampel hanya masuk
+     * bersama PONG, jendela 10 detik akan kosong tepat di saat paling perlu dideteksi. Akibatnya nilai
+     * terakhir yang tinggi tetap terlihat sampai RTT pulih dan sampel rendah baru menggesernya.
+     */
+    private fun sampleSendQueue(nowElapsed: Long) {
+        for (p in peers.values) {
+            val rtt = p.rttMs ?: continue
+            sendHealth.sample(p.id, p.name, rtt, nowElapsed)
+        }
+        sendQueue = sendHealth.evaluate(nowElapsed)
+    }
 
     // Tetap kirim ke HP yang ditandai "terputus": PING/HELLO yang hilang sebentar di WiFi jelek
     // tidak boleh membuat suara kita berhenti dikirim sampai ada paket masuk lagi.
@@ -511,15 +533,19 @@ class RoomEngine(private val context: Context) {
                 "play=${playFrames.getAndSet(0)} writeMax=${playWriteMax.getAndSet(0)} " +
                 "underrun=${track?.underrunCount} " +
                 "sendErr=${sendErr.get()} ping=${pingSent.get()} peers=${peers.size} " +
+                "selfQueue=${if (sendQueue.selfQueue) 1 else 0} rttMin10=${sendQueue.minRttMs ?: -1} " +
                 "screen=${if (pm.isInteractive) 1 else 0} thermal=$thermal")
             val now = SystemClock.elapsedRealtime()
+            // RTT-minimum 10 detik per peer ikut di baris P supaya kelihatan peer mana yang menahan.
+            val perPeerMin = sendQueue.peers.associateBy { it.id }
             for (p in peers.values) {
                 val b = p.buffer
                 if (p.lost != p.wasLost) { p.wasLost = p.lost; f.event("peer_${if (p.lost) "lost" else "back"} name=${p.name}") }
                 f.line("P name=${p.name.replace(' ', '_')} id=${p.id} lost=${if (p.lost) 1 else 0} seenAgo=${now - p.lastSeen} " +
                     "tx=${p.txFrames.getAndSet(0)} txFail=${p.txFail.get()} rxSeq=${p.rxLastSeq} rxLost=${p.rxLost.get()} reorder=${p.rxReorder.get()} " +
                     "rx=${p.rxAudio.getAndSet(0)} rxGapMax=${p.rxGapMax.getAndSet(0)} rtt=${p.rttMs} pong=${p.pongs.get()} " +
-                    "target=${b.target} depth=${b.depth()} played=${b.played} missing=${b.missing} late=${b.late} ovf=${b.overflow}")
+                    "target=${b.target} depth=${b.depth()} played=${b.played} missing=${b.missing} late=${b.late} ovf=${b.overflow} " +
+                    "rttMin10=${perPeerMin[p.id]?.minRttMs ?: -1}")
             }
         }
     }
