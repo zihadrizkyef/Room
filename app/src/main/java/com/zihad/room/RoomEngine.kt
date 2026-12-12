@@ -179,9 +179,18 @@ class RoomEngine(private val context: Context) {
         publish()
     }
 
+    /**
+     * Aman dipanggil dari thread mana pun (main thread saat [RoomService.onDestroy], atau thread lain)
+     * dan lebih dari sekali: `running` memastikan hanya pemanggil pertama yang benar-benar berhenti.
+     */
     fun stop() {
         if (!running.getAndSet(false)) return
-        runCatching { sendToPeers(Packet(PacketType.BYE, ROOM, myId).encode()) }
+        // BYE WAJIB dikirim sebelum socket ditutup dan sebelum `peers` dikosongkan — kalau socket
+        // sudah tutup atau daftar peer sudah kosong, paketnya tidak pernah keluar. Dan tidak boleh
+        // dari pemanggil kalau itu main thread (`RoomService.onDestroy`), karena Android melempar
+        // NetworkOnMainThreadException: di Oppo BYE hilang dan HP lain baru melupakan kita setelah
+        // 30 detik (peer_forgotten). Karena itu kirim di thread sementara lalu tunggu sebentar.
+        sendByeAndWait()
         flight?.event("stop")
         socket?.close()
         threads.forEach { it.join(500) }
@@ -385,6 +394,24 @@ class RoomEngine(private val context: Context) {
         for (p in peers.values) send(data, p.addr)
     }
 
+    /**
+     * BYE diulang beberapa kali dengan jeda singkat karena UDP tidak menjamin sampai: satu paket
+     * yang hilang di WiFi jelek membuat HP lain menunggu 30 detik sebelum lupa kita. Dikirim dari
+     * thread sendiri supaya pemanggil `stop()` (biasanya main thread) tidak kena
+     * NetworkOnMainThreadException; join dibatasi ±100 ms supaya Stop tetap terasa instan.
+     */
+    private fun sendByeAndWait() {
+        val bye = runCatching { Packet(PacketType.BYE, ROOM, myId).encode() }.getOrNull() ?: return
+        val sender = Thread({
+            repeat(BYE_SENDS) { i ->
+                runCatching { sendToPeers(bye) }
+                if (i < BYE_SENDS - 1) SystemClock.sleep(BYE_REPEAT_MS)
+            }
+        }, "room-bye")
+        sender.start()
+        runCatching { sender.join(BYE_JOIN_MS) }
+    }
+
     private fun send(data: ByteArray, to: InetAddress): Boolean {
         if (wifi.status != WifiStatus.OK) return false   // jangan pernah bocor ke WiFi lain
         return try {
@@ -528,6 +555,10 @@ class RoomEngine(private val context: Context) {
         private const val FLAG_TALK_START = 1L
         private const val LOST_AFTER_MS = 3_000L
         private const val FORGET_AFTER_MS = 30_000L
+        /** BYE saat Stop: 3 kiriman × 15 ms jeda ≈ 30 ms, ditunggu maksimal 100 ms. */
+        private const val BYE_SENDS = 3
+        private const val BYE_REPEAT_MS = 15L
+        private const val BYE_JOIN_MS = 100L
         /** Satu room tetap: semua HP di WiFi yang sama otomatis bergabung. */
         val ROOM = Packet.roomHash("room")
     }
