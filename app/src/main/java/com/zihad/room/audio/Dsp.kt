@@ -67,6 +67,15 @@ class VoiceGate(
 
     fun isOpen(buf: ShortArray): Boolean {
         val db = Dsp.dbfs(buf)
+        // Frame sunyi digital (-90 dBFS dari buffer kosong / SCO yang mati sesaat) bukan ukuran
+        // bising lingkungan. Kalau ikut dipakai, satu frame saja menjatuhkan lantai ke -90; lantai
+        // naiknya cuma 0,02 dB/frame, jadi gerbang terbuka terus puluhan menit. Jangan inisialisasi
+        // maupun menurunkan lantai dari frame seperti itu. Hangover tetap berjalan mundur supaya
+        // hitungan "baru selesai bicara" tidak membeku saat audio mendadak sunyi.
+        if (db <= SILENT_FLOOR_DBFS) {
+            if (hang > 0) hang--
+            return hang > 0
+        }
         // Frame pertama = perkiraan awal lantai; tanpa ini mesin yang sudah hidup dikirim terus
         // sampai lantai (mulai -60 dB) pelan-pelan naik menyusul.
         if (floorDb.isNaN()) floorDb = db
@@ -75,6 +84,11 @@ class VoiceGate(
         if (db > floorDb + openAboveFloorDb && db > minOpenDb) hang = hangoverFrames
         else if (hang > 0) hang--
         return hang > 0
+    }
+
+    private companion object {
+        /** Di bawah ini frame dianggap sunyi digital, bukan bising paling pelan yang perlu dilacak. */
+        const val SILENT_FLOOR_DBFS = -85.0
     }
 }
 
