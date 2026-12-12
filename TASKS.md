@@ -17,7 +17,9 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 
 ## A. Gerbang suara (VoiceGate) — tahan angin & frame sunyi
 
-### A1. Abaikan frame sunyi digital saat menghitung lantai bising
+### A1. Abaikan frame sunyi digital saat menghitung lantai bising — ✅ selesai 13 Des
+> Frame dBFS ≤ −85 tidak dipakai menginisialisasi/menurunkan lantai (`SILENT_FLOOR_DBFS` di `Dsp.kt`),
+> hangover tetap mundur. Dua test baru di `DspTest` (terbukti gagal sebelum perbaikan, hijau sesudahnya).
 - **Masalah:** `VoiceGate.isOpen` langsung menurunkan `floorDb` ke nilai frame terendah. Satu frame
   −90 dB (sunyi digital dari SCO) menjatuhkan lantai ke −90; naiknya cuma 0,25 dB/detik saat gerbang
   terbuka → gerbang tidak pernah menutup (terlihat di log Oppo: `floor=-89.9 avg=-48`).
@@ -55,7 +57,9 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 
 ## B. BYE saat Stop
 
-### B1. Kirim BYE dari thread jaringan
+### B1. Kirim BYE dari thread jaringan — ✅ selesai 13 Des
+> `sendByeAndWait()`: 3 kiriman × 15 ms di thread `room-bye`, di-join ≤100 ms, sebelum socket ditutup
+> dan `peers` dikosongkan. Belum diuji di Oppo (uji lapangan: peer hilang < 1 detik, bukan 30 detik).
 - **Masalah:** `send_error NetworkOnMainThreadException` di Oppo saat Stop → BYE tidak terkirim,
   HP lain baru melupakan peer setelah 30 detik.
 - **Kerjakan:** kirim BYE (2–3x, beda beberapa ms) di thread latar sebelum socket ditutup; tunggu
