@@ -18,6 +18,12 @@ class DspTest {
     private fun tone(hz: Double, n: Int = 16000) =
         ShortArray(n) { (8000 * sin(2 * PI * hz * it / 16000)).toInt().toShort() }
 
+    /** Nada stabil dengan RMS tepat [dbfs] (dBFS), untuk meniru bising latar yang mantap. */
+    private fun steady(dbfs: Double, n: Int = 320, hz: Double = 250.0): ShortArray {
+        val amplitude = 32768.0 * Math.pow(10.0, dbfs / 20.0) * sqrt(2.0)
+        return ShortArray(n) { (amplitude * sin(2 * PI * hz * it / 16000)).toInt().toShort() }
+    }
+
     @Test fun highPassCutsEngineRumbleKeepsVoice() {
         val rumble = tone(50.0); HighPass(16000).process(rumble)
         val voice = tone(1000.0); HighPass(16000).process(voice)
@@ -73,5 +79,31 @@ class DspTest {
     @Test fun levelIsZeroForSilence() {
         assertEquals(0f, Dsp.level(ShortArray(160)), 0f)
         assertTrue(Dsp.level(tone(440.0, 160)) > 0.5f)
+    }
+
+    // SCO/Bluetooth kadang mengirim satu frame nol (sunyi digital, -90 dBFS) di tengah bising.
+    // Frame itu tidak boleh dianggap "bising paling pelan" — kalau lantai ikut jatuh ke -90,
+    // gerbang terbuka terus puluhan menit karena naiknya cuma ~1 dB/detik.
+    @Test fun steadyNoiseWithOccasionalDigitalSilenceStaysClosed() {
+        val gate = VoiceGate(hangoverFrames = 5)
+        val noise = steady(-48.0)
+        repeat(20) { assertFalse("bising stabil tidak boleh membuka", gate.isOpen(noise)) }
+
+        gate.isOpen(ShortArray(320))   // semua nol → dbfs tepat -90.0
+
+        repeat(20) { assertFalse("frame sunyi digital tidak boleh menjatuhkan lantai", gate.isOpen(noise)) }
+        assertTrue("lantai harus tetap di sekitar -48 dB, bukan -90", abs(gate.floor + 48.0) < 2.0)
+    }
+
+    // HP yang baru mulai bisa memberi frame sunyi digital lebih dulu. Lantai tidak boleh dipaku
+    // di -90 olehnya, karena butuh ~1 jam kenaikan pelan untuk menyusul bising sungguhan.
+    @Test fun leadingDigitalSilenceDoesNotPinFloorToMinus90() {
+        val gate = VoiceGate(hangoverFrames = 5)
+        repeat(10) { assertFalse(gate.isOpen(ShortArray(320))) }
+        assertTrue("lantai belum boleh diinisialisasi dari frame sunyi", gate.floor.isNaN())
+
+        val noise = steady(-48.0)
+        repeat(20) { assertFalse("bising stabil tidak boleh membuka", gate.isOpen(noise)) }
+        assertTrue("lantai harus mengikuti bising nyata, bukan -90", abs(gate.floor + 48.0) < 2.0)
     }
 }
