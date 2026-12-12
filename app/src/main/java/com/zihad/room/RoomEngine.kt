@@ -27,6 +27,7 @@ import com.zihad.room.audio.JitterBuffer
 import com.zihad.room.audio.VoiceGate
 import com.zihad.room.net.Packet
 import com.zihad.room.net.PacketType
+import com.zihad.room.net.SelfQueueNotice
 import com.zihad.room.net.SendQueueHealth
 import com.zihad.room.net.WifiCheck
 import com.zihad.room.net.WifiGuard
@@ -61,6 +62,11 @@ data class RoomState(
     val peers: List<PeerUi> = emptyList(),
     val wifi: WifiStatus = WifiStatus.OK,
     val wifiName: String = "",
+    /**
+     * Antrean kirim HP ini sendiri sudah macet beberapa detik — bukan RTT ke satu peer yang lambat.
+     * Sudah ditahan [SelfQueueNotice] supaya kartu peringatannya tidak berkedip.
+     */
+    val selfQueue: Boolean = false,
     val error: String? = null,
 )
 
@@ -147,6 +153,10 @@ class RoomEngine(private val context: Context) {
     // kalau RTT ke SEMUA peer meledak bersamaan, penyebabnya antrean di HP ini, bukan jaringan/peer.
     private val sendHealth = SendQueueHealth()
     @Volatile private var sendQueue = SendQueueHealth.Snapshot.EMPTY
+    // Penahan kartu peringatan: selfQueue diukur tiap detik, tetapi UI hanya melihat keadaan yang sudah
+    // bertahan beberapa detik supaya kartu tidak berkedip mengikuti RTT yang naik-turun sesaat.
+    private val queueNotice = SelfQueueNotice()
+    @Volatile private var selfQueueShown = false
     @Volatile private var gateFloor = 0.0
     @Volatile private var lastSentSeq = -1
     @Volatile private var micInfo = ""
@@ -408,6 +418,9 @@ class RoomEngine(private val context: Context) {
             sendHealth.sample(p.id, p.name, rtt, nowElapsed)
         }
         sendQueue = sendHealth.evaluate(nowElapsed)
+        // Diputuskan di sini (1×/detik), bukan di publish() yang jalan tiap 100 ms: jalur itu tidak
+        // boleh menambah kerja, dan UI cukup membaca nilai terakhir.
+        selfQueueShown = queueNotice.update(sendQueue.selfQueue, nowElapsed)
     }
 
     // Tetap kirim ke HP yang ditandai "terputus": PING/HELLO yang hilang sebentar di WiFi jelek
@@ -490,6 +503,7 @@ class RoomEngine(private val context: Context) {
             },
             wifi = wifi.status,
             wifiName = wifi.ssid,
+            selfQueue = selfQueueShown,
         )
     }
 
