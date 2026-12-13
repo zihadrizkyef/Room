@@ -232,7 +232,8 @@ private fun UpdateRow(
 ) {
     SettingRow(
         eyebrow = "PEMBARUAN",
-        value = "Room $version",
+        // Format sama persis dengan header layar Room ("v2.13.0") supaya tidak terlihat seperti dua versi.
+        value = "Room v$version",
         note = statusText(state),
         noteColor = if (state is UpdateUi.Failed) C.warn else C.muted,
         below = {
