@@ -21,4 +21,12 @@ class UpdateRuleTest {
         assertFalse(UpdateRule.isNewer("v1", 2))
         assertFalse(UpdateRule.isNewer("nightly", 2))
     }
+
+    @Test fun semverFromReleaseTitle() {
+        assertEquals("2.13.0", UpdateRule.semverOf("Room 2.13.0"))
+        assertEquals("2.13.0", UpdateRule.semverOf("2.13.0"))
+        assertNull(UpdateRule.semverOf("Room v12"))
+        assertNull(UpdateRule.semverOf(""))
+        assertNull(UpdateRule.semverOf(null))
+    }
 }

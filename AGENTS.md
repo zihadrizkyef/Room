@@ -97,10 +97,12 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"   # Windows; JDK 
 
 ## Rilis & pembaruan manual
 
-- Push tag `v<N>` (N = versionCode, naik terus; mis. `v2`) → `.github/workflows/release.yml` membangun APK
-  bertanda tangan dan membuat Release dengan asset `room.apk`.
-- **Tidak ada cek/unduh/pasang otomatis.** Semua lewat halaman Pengaturan (ikon penggeser di kepala layar
-  Room): "Cek pembaruan" → "Unduh v<N>" → "Pasang sekarang". APK yang sudah diunduh juga tidak dipasang
+- Rilis = dua langkah: (1) naikkan `versionName` di `version.properties` (semver, mis. `2.13.0`, yang
+  tampil ke pengguna); (2) push tag `v<N>` (N = versionCode, naik terus; mis. `v13`) → `.github/workflows/release.yml`
+  membangun APK bertanda tangan dan membuat Release berjudul `Room <semver>` dengan asset `room.apk`.
+  Tag tetap `v<N>` karena HP lama mengurainya dengan `removePrefix("v")` — jangan ubah formatnya.
+- **Tidak ada cek/unduh/pasang otomatis.** Semua lewat halaman Pengaturan (ikon roda gigi di kepala layar
+  Room): "Cek pembaruan" → "Unduh v2.13.0" (semver dari judul Release; judul lama kembali ke `v<N>`) → "Pasang sekarang". APK yang sudah diunduh juga tidak dipasang
   saat Stop — tombolnya hanya ada di Pengaturan. Android 12+ memasang tanpa dialog (setelah izin "pasang
   aplikasi" diberikan sekali); Android 11 ke bawah minta satu ketukan. `update/Updater.kt` memblokir
   jaringan/berkas, jadi panggil dari thread latar; UI-nya di `ui/SettingsScreen.kt`.

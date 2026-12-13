@@ -19,6 +19,14 @@ object UpdateRule {
     fun versionOf(tag: String?): Long? = tag?.trim()?.removePrefix("v")?.toLongOrNull()
 
     fun isNewer(tag: String?, current: Long): Boolean = (versionOf(tag) ?: return false) > current
+
+    /**
+     * Semver dari judul rilis ("Room 2.13.0" → "2.13.0"), hanya untuk ditampilkan. Judul rilis lama
+     * ("Room v12") tidak punya semver → null, dan UI kembali ke tag. Perbandingan versi tetap pakai tag.
+     */
+    fun semverOf(name: String?): String? = name?.let { SEMVER.find(it)?.value }
+
+    private val SEMVER = Regex("""\d+\.\d+\.\d+""")
 }
 
 /** Hasil memulai pemasangan; UI memakai ini untuk memilih pesan yang tepat. */
@@ -39,7 +47,10 @@ object Updater {
     private const val PREFS = "update"
 
     /** Satu rilis yang lebih baru dari yang terpasang. */
-    data class Release(val tag: String, val version: Long, val sizeBytes: Long, val url: String)
+    data class Release(val tag: String, val version: Long, val sizeBytes: Long, val url: String, val semver: String?) {
+        /** Nama yang dilihat pengguna: "v2.13.0" bila judul rilis punya semver, selain itu tag "v<N>". */
+        val label: String get() = semver?.let { "v$it" } ?: tag
+    }
 
     private fun staged(c: Context) = File(c.cacheDir, "update/room.apk")
 
@@ -65,7 +76,8 @@ object Updater {
             val asset = (0 until assets.length()).map { assets.getJSONObject(it) }
                 .firstOrNull { it.getString("name") == ASSET }
                 ?: error("Rilis $tag tidak punya $ASSET")
-            return Release(tag, version, asset.optLong("size"), asset.getString("browser_download_url"))
+            val semver = UpdateRule.semverOf(json.optString("name"))
+            return Release(tag, version, asset.optLong("size"), asset.getString("browser_download_url"), semver)
         } finally {
             conn.disconnect()
         }

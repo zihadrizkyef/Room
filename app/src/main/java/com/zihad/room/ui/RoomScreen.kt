@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,17 +24,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zihad.room.BuildConfig
 import com.zihad.room.MicRoute
 import com.zihad.room.PeerUi
 import com.zihad.room.Requirements
@@ -131,20 +131,13 @@ private fun openBluetooth(c: Context) {
     runCatching { c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
 }
 
-/** Nomor versi yang sedang jalan (sama dengan tag rilis, mis. v4). */
-@Composable
-private fun versionCode(): Long {
-    val c = LocalContext.current
-    return remember { runCatching { c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode }.getOrDefault(0L) }
-}
-
 @Composable
 private fun Header(state: RoomState, onStop: () -> Unit, onOpenSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Room", fontFamily = Condensed, fontSize = 36.sp, color = C.ink)
-                Text("v${versionCode()}", style = Eyebrow, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
+                Text("v${BuildConfig.VERSION_NAME}", style = Eyebrow, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp))
             }
             if (state.running) {
                 val connected = state.peers.count { !it.lost } + 1
@@ -168,7 +161,7 @@ private fun Header(state: RoomState, onStop: () -> Unit, onOpenSettings: () -> U
     }
 }
 
-/** Ikon garis-tiga-dengan-tombol (penggeser), digambar sendiri supaya tidak butuh pustaka ikon. */
+/** Ikon roda gigi (Material core) di dalam lingkaran; kontras sama dengan tombol Stop. */
 @Composable
 private fun SettingsButton(onClick: () -> Unit) {
     Box(
@@ -180,16 +173,7 @@ private fun SettingsButton(onClick: () -> Unit) {
             .semantics { contentDescription = "Pengaturan" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(20.dp)) {
-            val ys = listOf(size.height * 0.18f, size.height * 0.5f, size.height * 0.82f)
-            val knobs = listOf(size.width * 0.68f, size.width * 0.36f, size.width * 0.58f)
-            val knob = 3.4.dp.toPx()
-            ys.forEachIndexed { i, y ->
-                drawLine(C.muted, Offset(0f, y), Offset(size.width, y), 1.6.dp.toPx(), StrokeCap.Round)
-                drawCircle(C.ink, knob, Offset(knobs[i], y))
-                drawCircle(C.bg, knob * 0.45f, Offset(knobs[i], y))
-            }
-        }
+        Icon(Icons.Filled.Settings, contentDescription = null, tint = C.muted, modifier = Modifier.size(24.dp))
     }
 }
 

@@ -56,7 +56,7 @@ private sealed interface UpdateUi {
     data object Latest : UpdateUi
     data class Available(val release: Updater.Release) : UpdateUi
     data class Downloading(val pct: Int?) : UpdateUi
-    data class Ready(val version: Long) : UpdateUi
+    data class Ready(val label: String) : UpdateUi
     data class Failed(val message: String, val release: Updater.Release? = null) : UpdateUi
     data object Installing : UpdateUi
 }
@@ -119,7 +119,7 @@ fun SettingsScreen(onBack: () -> Unit, onInstalling: () -> Unit) {
                 }
             }
             update = result.fold(
-                onSuccess = { UpdateUi.Ready(release.version) },
+                onSuccess = { UpdateUi.Ready(release.label) },
                 onFailure = { UpdateUi.Failed("Unduhan gagal. ${it.message ?: "Coba lagi."}", release) },
             )
         }
@@ -257,7 +257,7 @@ private fun UpdateRow(
             when (state) {
                 UpdateUi.Idle, UpdateUi.Latest -> Pill("Cek pembaruan", onClick = onCheck)
                 UpdateUi.Checking -> Pill("Memeriksa…", enabled = false, onClick = {})
-                is UpdateUi.Available -> Pill("Unduh ${state.release.tag}", onClick = { onDownload(state.release) })
+                is UpdateUi.Available -> Pill("Unduh ${state.release.label}", onClick = { onDownload(state.release) })
                 is UpdateUi.Downloading, UpdateUi.Installing -> Unit
                 is UpdateUi.Ready -> Pill("Pasang sekarang", onClick = onInstall)
                 is UpdateUi.Failed -> Pill("Coba lagi", onClick = {
@@ -397,7 +397,7 @@ private fun BackButton(onClick: () -> Unit) {
 
 private fun initialUpdate(c: Context): UpdateUi = when {
     Updater.isInstalling(c) -> UpdateUi.Installing
-    Updater.hasStaged(c) -> UpdateUi.Ready(Updater.stagedVersion(c) ?: 0L)
+    Updater.hasStaged(c) -> UpdateUi.Ready("v${Updater.stagedVersion(c) ?: 0L}")
     else -> UpdateUi.Idle
 }
 
@@ -405,9 +405,9 @@ private fun statusText(ui: UpdateUi): String = when (ui) {
     UpdateUi.Idle -> "Room tidak memeriksa pembaruan sendiri."
     UpdateUi.Checking -> "Menghubungi GitHub…"
     UpdateUi.Latest -> "Sudah versi terbaru."
-    is UpdateUi.Available -> "Versi ${ui.release.tag} tersedia · ${sizeText(ui.release.sizeBytes)}"
+    is UpdateUi.Available -> "Versi ${ui.release.label} tersedia · ${sizeText(ui.release.sizeBytes)}"
     is UpdateUi.Downloading -> ui.pct?.let { "Mengunduh… $it%" } ?: "Mengunduh…"
-    is UpdateUi.Ready -> "Versi ${ui.version} sudah diunduh. Aplikasi akan tertutup sebentar saat dipasang."
+    is UpdateUi.Ready -> "Versi ${ui.label} sudah diunduh. Aplikasi akan tertutup sebentar saat dipasang."
     is UpdateUi.Failed -> ui.message
     UpdateUi.Installing -> "Memasang… aplikasi akan tertutup sendiri."
 }

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,6 +8,12 @@ plugins {
 
 // Rilis dibuat CI dari tag "v<N>": N = versionCode. Lokal default 1.
 val appVersionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
+
+// versionName semver untuk ditampilkan ke pengguna (mis. 2.13.0). Tag rilis tetap "v<N>" demi HP lama:
+// Updater mengurai tag dengan removePrefix("v"), jadi format tag tidak boleh diubah.
+val appVersionName = Properties()
+    .apply { rootProject.file("version.properties").inputStream().use { load(it) } }
+    .getProperty("versionName")
 
 // Alamat + kunci unggah log (Worker Cloudflare R2, lihat server/). Kunci tertanam di APK yang beredar,
 // jadi dianggap diketahui orang: Worker hanya bisa menulis, tidak bisa membaca atau menghapus.
@@ -24,7 +31,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
-        versionName = "2.$appVersionCode"
+        versionName = appVersionName
         buildConfigField("String", "LOG_URL", buildConfigString("ROOM_LOG_URL"))
         buildConfigField("String", "LOG_KEY", buildConfigString("ROOM_LOG_KEY"))
     }
@@ -69,6 +76,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
