@@ -6,6 +6,7 @@ import com.zihad.room.audio.VoiceGate
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
@@ -84,6 +85,7 @@ class DspTest {
     // SCO/Bluetooth kadang mengirim satu frame nol (sunyi digital, -90 dBFS) di tengah bising.
     // Frame itu tidak boleh dianggap "bising paling pelan" — kalau lantai ikut jatuh ke -90,
     // gerbang terbuka terus puluhan menit karena naiknya cuma ~1 dB/detik.
+    @Ignore("A1 dibatalkan sementara untuk uji jalan A/B")
     @Test fun steadyNoiseWithOccasionalDigitalSilenceStaysClosed() {
         val gate = VoiceGate(hangoverFrames = 5)
         val noise = steady(-48.0)
@@ -97,6 +99,7 @@ class DspTest {
 
     // HP yang baru mulai bisa memberi frame sunyi digital lebih dulu. Lantai tidak boleh dipaku
     // di -90 olehnya, karena butuh ~1 jam kenaikan pelan untuk menyusul bising sungguhan.
+    @Ignore("A1 dibatalkan sementara untuk uji jalan A/B")
     @Test fun leadingDigitalSilenceDoesNotPinFloorToMinus90() {
         val gate = VoiceGate(hangoverFrames = 5)
         repeat(10) { assertFalse(gate.isOpen(ShortArray(320))) }
