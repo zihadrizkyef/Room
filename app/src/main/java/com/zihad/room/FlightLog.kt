@@ -34,10 +34,19 @@ class FlightLog private constructor(private val file: File?) {
     fun close() {
         runCatching { out?.close() }
         out = null
+        closed(file?.name)
     }
 
     companion object {
         private const val KEEP_FILES = 12
+
+        /**
+         * Nama file sesi yang masih ditulis, atau null. Dipakai `LogUploader`: file yang belum ditutup
+         * tidak diunggah, karena isinya baru separuh perjalanan.
+         */
+        @Volatile
+        var activeName: String? = null
+            private set
 
         fun open(context: Context, deviceName: String): FlightLog {
             val dir = runCatching {
@@ -46,7 +55,11 @@ class FlightLog private constructor(private val file: File?) {
             prune(dir)
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val safe = deviceName.replace(Regex("[^A-Za-z0-9]+"), "_")
-            return FlightLog(File(dir, "ride-$stamp-$safe.log"))
+            return FlightLog(File(dir, "ride-$stamp-$safe.log")).also { activeName = it.file?.name }
+        }
+
+        internal fun closed(name: String?) {
+            if (name != null && activeName == name) activeName = null
         }
 
         private fun prune(dir: File) {

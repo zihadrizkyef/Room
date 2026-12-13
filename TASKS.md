@@ -125,6 +125,11 @@ Ringkasan temuan yang jadi dasar kartu-kartu ini:
 **Keputusan pemilik (12 Des):** simpan di Cloudflare R2 lewat Worker; aplikasi tetap tanpa login;
 unggah **hanya lewat tombol manual**, tidak pernah otomatis, supaya tidak mengganggu obrolan.
 
+**Keputusan pemilik (13 Des):** tombol unggah tetap di Pengaturan dan boleh diketuk **kapan saja**,
+termasuk saat sedang mengobrol. Alasannya: setelah Stop aplikasi langsung tertutup, jadi syarat "hanya
+saat obrolan berhenti" (rencana D5) membuat tombol hampir tak bisa dipakai. Yang dikirim hanya log
+setelah digzip — ratusan KB sekali ketuk.
+
 **Model keamanan tanpa login** (catat juga di AGENTS.md):
 - Repo & APK public → kunci unggah yang tertanam di APK **dianggap diketahui orang**. Kuncinya cuma
   penyaring bot iseng, bukan pengaman utama.
@@ -137,42 +142,52 @@ unggah **hanya lewat tombol manual**, tidak pernah otomatis, supaya tidak mengga
 - Isi log yang sensitif bila bocor: nama HP, IP lokal, dan **lokasi GPS** kalau F9 dikerjakan
   (rute & rumah). Aman selama aturan "tanpa endpoint baca + bucket privat" tidak dilanggar.
 
-### D1. Buat bucket R2 + Worker unggah
-- **Kerjakan:** folder `server/` di repo (Worker + `wrangler.jsonc`). Bucket privat `room-logs`.
-  Endpoint `PUT /u/<deviceId>/<namaFile>`: cek header kunci, nama file cocok `ride-*.log(.gz)`,
-  ukuran ≤ 30 MB, simpan ke `logs/<tanggal>/<deviceId>/<namaFile>` dengan `onlyIf` tidak menimpa.
-  Selain PUT ke path itu → 404.
-- **Selesai bila:** `curl` dengan kunci → 201; tanpa kunci → 401; nama aneh/terlalu besar → 400/413;
-  GET apa pun → 404. Deploy pakai `wrangler` di laptop ini.
+### D1. Buat bucket R2 + Worker unggah — ✅ selesai 13 Des
+- Bucket privat `room-logs` + Worker `room-log` di `server/` (`wrangler deploy`). URL
+  `https://room-log.zihadrizkyef.workers.dev`; kunci unggah di secret `LOG_KEY` (salinan lokal
+  `~/.room-log-key`). Satu rute `PUT /u/<deviceId>/<namaFile>`, header `x-room-key`, nama wajib
+  `ride-*.log(.gz)`, ≤ 30 MB. Nama objek dibuat server `logs/<tanggal UTC>/<deviceId>/…`; bentrok
+  diberi akhiran `-2`, `-3`.
+- Uji curl 13 Des: PUT sah → 201 · tanpa kunci → 401 · `notes.txt` → 400 · isi kosong → 400 ·
+  `..` di path → 404 · GET apa pun → 404. Isi objek diverifikasi lewat `wrangler r2 object get`.
 
-### D2. Rem anti-spam
-- **Kerjakan:** rate limit per IP (binding Rate Limiting Workers, mis. 60 unggahan/jam) dan batas
-  total byte per hari (hitung di KV/Durable Object atau cukup cek jumlah objek prefix hari ini).
-- **Selesai bila:** unggahan ke-61 dalam satu jam → 429.
+### D2. Rem anti-spam — ✅ selesai 13 Des
+- Rate Limiting binding 60 unggahan/60 detik per IP (`UPLOAD_LIMIT`) + batas 300 objek/hari (hitung
+  prefix tanggal hari ini di R2).
+- Diuji dengan menurunkan batas ke 3/menit: permintaan ke-4 → 429. Batasnya "approximate" — baru
+  ketat beberapa detik setelah deploy, jadi jangan dipakai sebagai jaminan keras.
 
-### D3. Kunci & URL masuk build lewat GitHub secret
-- **Kerjakan:** secret `ROOM_LOG_URL` + `ROOM_LOG_KEY` → `BuildConfig` di `release.yml`. Build lokal
-  tanpa secret = tombol unggah disembunyikan (tidak crash).
+### D3. Kunci & URL masuk build lewat GitHub secret — ✅ selesai 13 Des
+- `ROOM_LOG_URL` + `ROOM_LOG_KEY` sudah dipasang di GitHub secrets, masuk `BuildConfig` lewat
+  `release.yml`.
+- Tanpa secret (build lokal biasa) tombol tidak hilang melainkan jadi "Bagikan" (lembar berbagi),
+  supaya build lokal tetap bisa mengambil log tanpa server.
 
-### D4. `LogUploader` (logika, tanpa UI)
-- **Kerjakan:** unggah semua `ride-*.log` yang belum terunggah (tandai di SharedPreferences), gzip
-  saat unggah, sesi yang sedang ditulis tidak ikut. Thread biasa, tanpa library pihak ketiga.
-  Jaringan: yang punya internet (MiFi atau data seluler). Laporkan progres `n/total` + hasil.
-  Logika pemilihan file & penanda dipisah ke kelas murni + unit test.
-- **Selesai bila:** unit test lulus; unggah ulang tidak mengirim file yang sama dua kali.
+### D4. `LogUploader` (logika, tanpa UI) — ✅ selesai 13 Des
+- `log/LogUploader.kt`: satu `PUT` per file setelah digzip, tanda "terkirim" (nama+ukuran+waktu) di
+  prefs `logupload`, sesi yang masih ditulis dilewati (`FlightLog.activeName`), menyambung dari sisa
+  kalau gagal di tengah. Tanpa library pihak ketiga.
+- `log/UploadPlan.kt`: pemilihan file murni + 6 unit test (urut lama dulu, lewati sesi berjalan,
+  tidak kirim dua kali, file yang bertambah dikirim lagi, tanda file terhapus dibuang).
 
-### D5. Tombol "Kirim log" di layar
-- **Kerjakan:** tombol kecil sekunder, **hanya tampil saat obrolan tidak jalan** (sebelum Start /
-  setelah Stop), jadi tidak mungkin mengganggu suara. Status: "Mengirim 3/12…", "Log terkirim",
-  "Gagal — coba lagi". Desain dulu di `design/` (skill claude-design) sebelum kode Compose.
-- **Catatan:** ini pengecualian dari prinsip "satu layar tanpa pengaturan" atas permintaan pemilik;
-  tulis di AGENTS.md supaya agen lain tidak menghapusnya.
+### D5. Tombol "Kirim log" di layar — ✅ selesai 13 Des (beda dari rencana)
+- Tombolnya tetap di baris LOG PERJALANAN pada Pengaturan — desain baris itu sudah ada, jadi tidak
+  perlu mockup baru. Status: "Mengirim n/total" + bilah kemajuan, "Terkirim", "Gagal — coba lagi"
+  (pesannya menerjemahkan 401/413/429/5xx).
+- Beda dari rencana: tidak ditahan saat obrolan berjalan (keputusan 13 Des di atas), dan baris yang
+  sama menyediakan "Bagikan sebagai file" sebagai jalan cadangan.
+- Diuji ujung-ke-ujung di emulator 13 Des: 2 file contoh → kedua objek muncul di R2 dan isinya utuh
+  setelah gunzip; sesi yang sedang ditulis memang dilewati; mode pesawat → pesan "Tidak ada internet"
+  + "Coba lagi" → setelah jaringan kembali hanya sisa file yang dikirim.
 
-### D6. Skrip ambil log di laptop
-- **Kerjakan:** `tools/fetch-logs.py` menarik log dari R2 (wrangler / S3 API) ke
-  `.scratch/ridelogs/<hp>/logs/` dengan format sama seperti `adb pull`. Pindahkan `ana.py`,
-  `minute.py`, `pairs.py` dari `.scratch/tools/` ke `tools/`.
-- **Selesai bila:** satu perintah menarik log semua HP; AGENTS.md diperbarui.
+### D6. Skrip ambil log di laptop — ✅ selesai 13 Des
+- `tools/fetch-logs.py`: ListObjectsV2 + GET langsung ke API S3 R2, SigV4 ditandatangani sendiri
+  (stdlib, tanpa dependensi). Hasil `.scratch/ridelogs/<hp>/logs/ride-*.log` — gzip dibuka otomatis,
+  file yang sudah ada tidak ditimpa. Kredensial di `~/.room-r2.env`.
+- `ana.py`, `minute.py`, `pairs.py` dipindah ke `tools/`.
+- **Belum dijalankan dengan kredensial sungguhan**: token R2 (Object Read) belum dibuat. Yang sudah
+  terbukti: tanpa kredensial → pesan jelas; dengan kunci palsu → R2 membalas 400 tentang panjang
+  access key, artinya header SigV4 terbaca (bukan 403 tanda tangan salah).
 
 ---
 

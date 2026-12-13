@@ -8,3 +8,5 @@ local.properties
 captures/
 .scratch/
 .worktrees/
+# Keadaan lokal wrangler (berisi info akun Cloudflare pemilik).
+.wrangler/

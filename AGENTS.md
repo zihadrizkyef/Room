@@ -28,8 +28,13 @@ app/src/main/java/com/zihad/room/
   ui/RoomScreen.kt     layar utama (Compose)
   ui/SettingsScreen.kt layar Pengaturan: perbarui APK & kirim log (manual, tidak ada yang otomatis)
   ui/Tokens.kt         token warna & tipografi dari mockup, dipakai kedua layar
-  log/LogShare.kt      bungkus `ride-*.log` jadi zip lalu serahkan ke lembar berbagi Android
+  log/LogShare.kt      bungkus `ride-*.log` jadi zip lalu serahkan ke lembar berbagi Android (cadangan)
+  log/LogUploader.kt   PUT tiap `ride-*.log` (gzip) ke Worker R2; hanya lewat tombol di Pengaturan
+  log/UploadPlan.kt    pilih file yang belum terkirim (murni, ada unit test)
 design/Room Prototype.html  mockup acuan visual; token warna di Tokens.kt berasal dari sini
+server/                Worker Cloudflare `room-log` + `wrangler.jsonc` (satu-satunya server proyek ini)
+tools/fetch-logs.py    tarik log dari R2 ke .scratch/ridelogs/ (sama seperti hasil adb pull)
+tools/ana.py, minute.py, pairs.py  alat analisis log
 ```
 
 ## Arsitektur audio & jaringan
@@ -56,7 +61,8 @@ design/Room Prototype.html  mockup acuan visual; token warna di Tokens.kt berasa
 - **Catatan perjalanan (`FlightLog`):** tiap sesi menulis `ride-*.log` per detik di 
   `Android/data/com.zihad.room/files/logs/` (baris `S` = HP ini, `P` = tiap peer, `EVT` = kejadian). Ambil dengan 
   `adb -s <serial> pull /sdcard/Android/data/com.zihad.room/files/logs/` lalu bandingkan 3 HP lewat cap waktu. 
-  Simpan 12 file terakhir. Baca ini dulu sebelum menebak penyebab putus-putus di jalan.
+  Simpan 12 file terakhir. Baca ini dulu sebelum menebak penyebab putus-putus di jalan. Tanpa kabel:
+  tombol "Kirim log" di Pengaturan mengunggahnya ke R2, lalu `python tools/fetch-logs.py` di laptop.
 - Paket diberi **DSCP EF** (`0xB8`) supaya masuk antrean voice WMM.
 - Mic: `VOICE_COMMUNICATION`, NoiseSuppressor HP **nyala**, AutomaticGainControl **mati**.
 - Android 12+: `setCommunicationDevice()`. Android ≤ 11: `startBluetoothSco()`. Mic yang *benar-benar*
@@ -82,8 +88,8 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"   # Windows; JDK 
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-- Unit test (JVM murni) ada untuk `Packet`, `JitterBuffer`, `Dsp`/`VoiceGate`. Logika audio/jaringan yang
-  bisa dipisah dari Android API harus dipisah dan diberi test.
+- Unit test (JVM murni) ada untuk `Packet`, `JitterBuffer`, `Dsp`/`VoiceGate`, `UploadPlan`. Logika
+  audio/jaringan/berkas yang bisa dipisah dari Android API harus dipisah dan diberi test.
 - Pasang ke banyak HP: `adb -s <serial> install -r -g app/build/outputs/apk/debug/app-debug.apk`.
 - Di Git Bash, set `MSYS_NO_PATHCONV=1` sebelum `adb shell` dengan path `/sdcard/...`.
 - Ukur jaringan dari HP: `adb shell ping -c 30 -i 0.2 <ip>` — bandingkan Room jalan vs mati.
@@ -98,12 +104,37 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"   # Windows; JDK 
   saat Stop — tombolnya hanya ada di Pengaturan. Android 12+ memasang tanpa dialog (setelah izin "pasang
   aplikasi" diberikan sekali); Android 11 ke bawah minta satu ketukan. `update/Updater.kt` memblokir
   jaringan/berkas, jadi panggil dari thread latar; UI-nya di `ui/SettingsScreen.kt`.
-- **Kirim log** ada di halaman yang sama: semua `ride-*.log` dibungkus satu zip (+ `info.txt`) di
-  `cache/share/` lalu diserahkan ke lembar berbagi Android lewat `FileProvider` `${applicationId}.files`
-  (`log/LogShare.kt`, `res/xml/file_paths.xml`). Tidak ada server di aplikasi ini; "unggah" = berbagi manual.
+- **Kirim log** ada di halaman yang sama dan **mengunggah ke Cloudflare R2** (bukan berbagi ke aplikasi
+  lain): tiap `ride-*.log` digzip lalu `PUT` ke Worker `room-log`, satu file per permintaan; sesi yang
+  masih berjalan tidak ikut, dan file yang sudah terkirim tidak dikirim ulang (tanda di prefs
+  `logupload`). Hanya karena diketuk — tidak ada unggahan otomatis. Lihat bagian *Server log*.
+  "Bagikan sebagai file" di baris yang sama tetap ada sebagai jalan cadangan: satu zip (+ `info.txt`) di
+  `cache/share/` diserahkan ke lembar berbagi lewat `FileProvider` `${applicationId}.files`
+  (`log/LogShare.kt`, `res/xml/file_paths.xml`).
 - Kunci rilis ada di luar repo (`~/.room-signing`) dan di GitHub secrets `ROOM_KEYSTORE_B64` +
   `ROOM_KEYSTORE_PASSWORD`. Jangan hilang/diganti: kunci beda = HP harus uninstall dulu.
 - Aturan WiFi/Bluetooth sengaja tidak memblokir bila tidak bisa diverifikasi (izin Lokasi ditolak): demi 1 klik.
+
+## Server log (Cloudflare R2) — satu-satunya server
+
+- `server/` berisi Worker `room-log` (Cloudflare) dengan satu rute: `PUT /u/<deviceId>/<namaFile>`,
+  header `x-room-key`. Nama file wajib `ride-*.log(.gz)`, maksimal 30 MB, id HP `[A-Za-z0-9_-]{4,40}`,
+  60 unggahan/menit per IP (Rate Limiting binding), 300 objek/hari. Selain PUT ke rute itu → 404.
+  Objek masuk `logs/<tanggal UTC>/<deviceId>/<namaFile>`; nama bentrok diberi akhiran `-2`, `-3`.
+- **Model keamanan:** repo & APK publik, jadi kunci di `BuildConfig.LOG_KEY` dianggap diketahui orang.
+  Pengaman utamanya bukan kunci, tapi bentuk server: **hanya bisa menulis** — tidak ada endpoint baca,
+  daftar, atau hapus, dan bucket `room-logs` tidak dibuka publik (r2.dev mati, tanpa custom domain).
+  Jangan menambahkan endpoint baca "sementara": itu membocorkan nama HP, IP lokal, dan (nanti) rute GPS.
+- Deploy dari laptop (wrangler sudah login): `cd server && wrangler deploy`. Kunci unggah =
+  `wrangler secret put LOG_KEY` (disimpan juga di `~/.room-log-key`), URL di
+  `https://room-log.zihadrizkyef.workers.dev`.
+- APK butuh `ROOM_LOG_URL` + `ROOM_LOG_KEY` saat build; keduanya datang dari GitHub secrets di
+  `release.yml`. Tanpa keduanya (build lokal biasa) tombolnya berubah jadi "Bagikan" — tidak crash.
+  Contoh build lokal bertenaga unggah:
+  `ROOM_LOG_URL=https://room-log.zihadrizkyef.workers.dev ROOM_LOG_KEY=$(cat ~/.room-log-key) ./gradlew assembleDebug`
+- Tarik log dari laptop: `python tools/fetch-logs.py` (butuh token R2 Object-Read di `~/.room-r2.env`,
+  variabel `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`). Hasilnya
+  `.scratch/ridelogs/<hp>/logs/ride-*.log` — langsung bisa dibaca `tools/ana.py`.
 
 ## Gaya kode
 

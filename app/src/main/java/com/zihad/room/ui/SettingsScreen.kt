@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zihad.room.log.LogShare
+import com.zihad.room.log.LogUploader
 import com.zihad.room.update.InstallResult
 import com.zihad.room.update.Updater
 import kotlinx.coroutines.Dispatchers
@@ -60,13 +61,21 @@ private sealed interface UpdateUi {
     data object Installing : UpdateUi
 }
 
+/** Keadaan baris log: mengunggah satu per satu ke server, tidak pernah otomatis. */
+private sealed interface LogUi {
+    data object Idle : LogUi
+    data class Sending(val done: Int, val total: Int) : LogUi
+    data class Sent(val count: Int) : LogUi
+    data class Failed(val message: String) : LogUi
+}
+
 /**
  * Pengaturan: dua urusan saja, perbarui APK dan kirim log. Satu baris per urusan dengan garis tipis —
  * ritme yang sama dengan daftar HP di layar utama — status besar di kiri, aksi sebagai pil di kanan.
  *
- * Tidak ada cek/unduh/pasang otomatis di tempat lain: semuanya karena diketuk di sini, supaya membuka
- * aplikasi atau menekan Stop tidak pernah memakan puluhan detik untuk memasang update. Obrolan tetap
- * jalan selama layar ini terbuka (RoomService tidak disentuh).
+ * Tidak ada cek/unduh/pasang/unggah otomatis di tempat lain: semuanya karena diketuk di sini, supaya
+ * membuka aplikasi, mengobrol, atau menekan Stop tidak pernah memakan bandwidth MiFi tanpa diminta.
+ * Obrolan tetap jalan selama layar ini terbuka (RoomService tidak disentuh).
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onInstalling: () -> Unit) {
@@ -77,6 +86,9 @@ fun SettingsScreen(onBack: () -> Unit, onInstalling: () -> Unit) {
     var installHint by remember { mutableStateOf<String?>(null) }
     val logSummary = remember { LogShare.summary(context) }
     val hasLogs = remember { LogShare.logFiles(context).isNotEmpty() }
+    val canUpload = remember { LogUploader.configured() }
+    var pendingLogs by remember { mutableStateOf(if (canUpload) LogUploader.pendingCount(context) else 0) }
+    var logUi by remember { mutableStateOf<LogUi>(LogUi.Idle) }
     var sharing by remember { mutableStateOf(false) }
     var shareFailed by remember { mutableStateOf(false) }
     val version = remember { Updater.currentVersionName(context) }
@@ -126,6 +138,28 @@ fun SettingsScreen(onBack: () -> Unit, onInstalling: () -> Unit) {
         }
     }
 
+    fun uploadLogs() {
+        logUi = LogUi.Sending(0, pendingLogs)
+        shareFailed = false
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    LogUploader.upload(context) { done, total ->
+                        // Callback datang dari thread unggah; hanya kabari UI saat angkanya berubah.
+                        logUi = LogUi.Sending(done, total)
+                    }
+                }
+            }
+            pendingLogs = withContext(Dispatchers.IO) { LogUploader.pendingCount(context) }
+            logUi = result.fold(
+                onSuccess = { sent ->
+                    if (pendingLogs == 0) LogUi.Sent(sent) else LogUi.Idle
+                },
+                onFailure = { LogUi.Failed("Gagal mengirim. ${LogUploader.failureMessage(it)}") },
+            )
+        }
+    }
+
     fun shareLogs() {
         sharing = true
         shareFailed = false
@@ -169,8 +203,12 @@ fun SettingsScreen(onBack: () -> Unit, onInstalling: () -> Unit) {
             LogRow(
                 summary = logSummary,
                 hasLogs = hasLogs,
+                pending = pendingLogs,
+                canUpload = canUpload,
+                state = logUi,
                 sharing = sharing,
                 failed = shareFailed,
+                onUpload = { uploadLogs() },
                 onShare = { shareLogs() },
             )
             Text(
@@ -234,34 +272,52 @@ private fun UpdateRow(
 private fun LogRow(
     summary: String,
     hasLogs: Boolean,
+    pending: Int,
+    canUpload: Boolean,
+    state: LogUi,
     sharing: Boolean,
     failed: Boolean,
+    onUpload: () -> Unit,
     onShare: () -> Unit,
 ) {
+    val bad = failed || state is LogUi.Failed
     SettingRow(
         eyebrow = "LOG PERJALANAN",
         value = summary,
-        note = if (hasLogs) {
-            "Angka teknis: delay, paket hilang, gerbang suara. Tanpa rekaman suara, dikirim sebagai satu file zip."
-        } else {
-            "Log dibuat otomatis selama Room dipakai."
+        note = when {
+            !hasLogs -> "Log dibuat otomatis selama Room dipakai."
+            failed -> "Belum ada log, atau tidak ada aplikasi yang bisa menerima file."
+            state is LogUi.Failed -> state.message
+            !canUpload -> "Angka teknis: delay, paket hilang, gerbang suara. Tanpa rekaman suara, dikirim sebagai satu file zip."
+            pending == 0 -> "Semua log sudah terkirim ke server. Angka teknis saja, tanpa rekaman suara."
+            else -> "$pending file belum terkirim. Angka teknis saja — delay, paket hilang, gerbang suara. Tanpa rekaman suara."
         },
-        noteColor = if (failed) C.warn else C.muted,
+        noteColor = if (bad) C.warn else C.muted,
         below = {
-            if (failed) {
+            val sending = state as? LogUi.Sending
+            if (sending != null) {
+                Spacer(Modifier.height(12.dp))
+                Progress(if (sending.total > 0) sending.done * 100 / sending.total else null)
+            }
+            if (canUpload && hasLogs) {
                 Text(
-                    "Belum ada log, atau tidak ada aplikasi yang bisa menerima file.",
-                    color = C.warn, fontSize = 15.sp, lineHeight = 20.sp,
-                    modifier = Modifier.padding(top = 10.dp),
+                    "Bagikan sebagai file (tanpa server)",
+                    color = C.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .clickable(role = Role.Button, onClick = onShare),
                 )
             }
         },
         action = {
-            Pill(
-                if (sharing) "Menyiapkan…" else "Kirim log",
-                enabled = hasLogs && !sharing,
-                onClick = onShare,
-            )
+            when {
+                !canUpload -> Pill("Bagikan", enabled = hasLogs && !sharing, onClick = onShare)
+                state is LogUi.Sending -> Pill("Mengirim ${state.done}/${state.total}", enabled = false, onClick = {})
+                state is LogUi.Sent -> Pill("Terkirim", enabled = false, onClick = {})
+                state is LogUi.Failed -> Pill("Coba lagi", onClick = onUpload)
+                pending > 0 -> Pill("Kirim log", enabled = hasLogs, onClick = onUpload)
+                else -> Pill(if (hasLogs) "Terkirim" else "Kirim log", enabled = false, onClick = {})
+            }
         },
     )
 }

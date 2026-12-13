@@ -21,6 +21,9 @@ jobs:
           ROOM_KEYSTORE: ${{ runner.temp }}/room.jks
           ROOM_KEYSTORE_PASSWORD: ${{ secrets.ROOM_KEYSTORE_PASSWORD }}
           ROOM_KEY_ALIAS: room
+          # Tujuan unggah log (Worker R2, lihat server/). Kosong = tombol jadi "Bagikan" biasa.
+          ROOM_LOG_URL: ${{ secrets.ROOM_LOG_URL }}
+          ROOM_LOG_KEY: ${{ secrets.ROOM_LOG_KEY }}
         run: ./gradlew testDebugUnitTest assembleRelease -PversionCode=${GITHUB_REF_NAME#v}
       - name: Release
         env: { GH_TOKEN: '${{ github.token }}' }

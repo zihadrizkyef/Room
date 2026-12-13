@@ -8,6 +8,14 @@ plugins {
 // Rilis dibuat CI dari tag "v<N>": N = versionCode. Lokal default 1.
 val appVersionCode = (findProperty("versionCode") as String?)?.toInt() ?: 1
 
+// Alamat + kunci unggah log (Worker Cloudflare R2, lihat server/). Kunci tertanam di APK yang beredar,
+// jadi dianggap diketahui orang: Worker hanya bisa menulis, tidak bisa membaca atau menghapus.
+// Tanpa env (build lokal) keduanya kosong → tombol unggah berganti jadi "Bagikan" biasa.
+fun buildConfigString(name: String): String {
+    val value = (System.getenv(name) ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$value\""
+}
+
 android {
     namespace = "com.zihad.room"
     compileSdk = 36
@@ -17,6 +25,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = "2.$appVersionCode"
+        buildConfigField("String", "LOG_URL", buildConfigString("ROOM_LOG_URL"))
+        buildConfigField("String", "LOG_KEY", buildConfigString("ROOM_LOG_KEY"))
     }
     // Semua HP harus memakai kunci yang sama supaya update bisa menimpa. Kunci rilis dari env (CI);
     // tanpa env, build lokal memakai kunci debug seperti biasa.
@@ -44,6 +54,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

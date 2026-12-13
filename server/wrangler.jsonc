@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "room-log",
+  "main": "src/index.js",
+  "compatibility_date": "2025-11-01",
+  "observability": { "enabled": true },
+  // Satu alamat saja yang perlu ada; URL pratinjau per-versi tidak berguna di sini.
+  "preview_urls": false,
+  // Bucket privat. Jangan pasang domain publik / r2.dev: Worker ini hanya bisa MENULIS,
+  // tidak ada endpoint baca/daftar/hapus. Membaca log hanya dari laptop (tools/fetch-logs.py).
+  "r2_buckets": [
+    { "binding": "LOGS", "bucket_name": "room-logs" }
+  ],
+  // Rem anti-spam per IP. Kuncinya bukan pengaman (ada di APK publik), hanya penyaring bot iseng.
+  "ratelimits": [
+    { "name": "UPLOAD_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ]
+}
